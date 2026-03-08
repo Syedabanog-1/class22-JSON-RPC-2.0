@@ -1,3 +1,9 @@
+
+
+https://github.com/user-attachments/assets/180d6ecc-575f-4aab-b915-2f1a1a96a53a
+
+
+
 # Class 22 — MCP Core Concepts
 
 ---
