@@ -10,7 +10,7 @@ def mood_checker():
         }
 
 
-@mcp.resource("my_data://mood")
+@mcp.resource("my-data://mood")
 def mood_checker():
     return {
         "status": "Sleeping Mode but studying 😴"

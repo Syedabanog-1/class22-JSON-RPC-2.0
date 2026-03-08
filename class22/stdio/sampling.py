@@ -1,41 +1,68 @@
 import asyncio
-from agents import Agent, Runner
-from agents.mcp import MCPServerStdio
+import anthropic
+from fastmcp import Client
+from dotenv import load_dotenv
+import os
+
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
 
 async def main():
+    try:
+        # Connect to MCP server via stdio (client auto-spawns server.py)
+        async with Client("server.py") as mcp_client:
 
-    # ✅ Server se connect karo (stdio)
-    async with MCPServerStdio(
-        params={
-            "command": "uv",
-            "args": ["run", "server.py"]
-        }
-    ) as server:
+            # Get tools from MCP server
+            tools = await mcp_client.list_tools()
 
-        # ✅ Agent banao aur server attach karo
-        agent = Agent(
-            name="Bug Finder Agent",
-            instructions="Tum ek code reviewer ho. find_bug tool use karo.",
-            mcp_servers=[server]
-        )
+            # Convert MCP tools to Anthropic tool format
+            anthropic_tools = [
+                {
+                    "name": tool.name,
+                    "description": tool.description or "",
+                    "input_schema": tool.inputSchema if tool.inputSchema else {"type": "object", "properties": {}}
+                }
+                for tool in tools
+            ]
 
-        # ✅ Buggy code
-        buggy_code = """
+            print(f"Tools from MCP server: {[t['name'] for t in anthropic_tools]}\n")
+
+            buggy_code = """
 def add_numbers(a, b)
     return a + b
 print(add_numbers(5, 3))
 """
 
-        print("🚀 Agent tool call kar raha hai...\n")
+            print("Agent is calling the LLM...\n")
 
-        # ✅ Runner se agent chalao
-        result = await Runner.run(
-            agent,
-            input=f"Is code mein bug dhundo:\n{buggy_code}"
-        )
+            # Call Claude (Anthropic) with MCP tools
+            client = anthropic.Anthropic()
+            response = client.messages.create(
+                model="claude-sonnet-4-6",
+                max_tokens=1024,
+                tools=anthropic_tools,
+                messages=[
+                    {"role": "user", "content": f"Is code mein bug dhundo:\n{buggy_code}"}
+                ]
+            )
 
-        print("🐛 Bug Report:")
-        print(result.final_output)
+            # If Claude wants to call an MCP tool, execute it
+            for block in response.content:
+                if block.type == "tool_use":
+                    print(f"Claude is calling tool: {block.name}")
+                    result = await mcp_client.call_tool(block.name, block.input)
+                    print(f"Tool result: {result}\n")
+
+                elif block.type == "text":
+                    print("Bug Report:")
+                    print(block.text)
+
+    except KeyboardInterrupt:
+        print("\nStopped by user.")
+    except Exception as e:
+        if "connection" in str(e).lower() or "closed" in str(e).lower():
+            print("Server disconnected unexpectedly.")
+        else:
+            raise
 
 
 asyncio.run(main())
